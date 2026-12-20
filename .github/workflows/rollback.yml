@@ -1,0 +1,72 @@
+name: Rollback Support Desk
+
+on:
+  workflow_call:
+    inputs:
+      image_sha:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      image_sha:
+        description: Full commit SHA of a previously deployed image
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, support-practice]
+    timeout-minutes: 12
+    concurrency:
+      group: support-practice-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Start the requested image and check the API
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_SHA: ${{ inputs.image_sha }}
+        run: |
+          if [[ ! "$IMAGE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            printf '%s\n' 'Enter the full 40-character commit SHA.' >&2
+            exit 1
+          fi
+          cd "$HOME/support-desk-deploy"
+          if [[ ! -f compose.yaml || ! -f .env ]]; then
+            printf '%s\n' 'Prepare compose.yaml and .env on the stand first.' >&2
+            exit 1
+          fi
+
+          DOCKER_CONFIG=$(mktemp -d)
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+          export APP_IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${IMAGE_SHA}"
+          docker compose pull app
+          docker compose up --detach --no-build --wait --wait-timeout 120 app
+          curl -fsS --max-time 10 http://127.0.0.1:18085/actuator/health/readiness
+          printf '\n'
+          curl -fsS --max-time 10 http://127.0.0.1:18085/api/categories
+          printf '\n'
+
+          container=$(docker compose ps -q app)
+          running_image=$(docker inspect --format '{{.Config.Image}}' "$container")
+          revision=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")
+          if [[ "$running_image" != "$APP_IMAGE" || "$revision" != "$IMAGE_SHA" ]]; then
+            printf '%s\n' 'Running image or revision differs from the requested one.' >&2
+            exit 1
+          fi
+
+          digests=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$APP_IMAGE")
+          {
+            printf 'Образ: `%s`\n\n' "$running_image"
+            printf 'Ревизия: `%s`\n\n' "$revision"
+            printf 'Digest:\n\n```text\n%s\n```\n\n' "$digests"
+            printf 'Проверены readiness и `/api/categories`.\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

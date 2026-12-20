@@ -1,0 +1,210 @@
+openapi: 3.1.0
+info:
+  title: Сервис заявок в техподдержку
+  version: 0.1.0
+servers:
+  - url: http://127.0.0.1:18085
+paths:
+  /api/categories:
+    get:
+      summary: Получить справочник категорий
+      responses:
+        '200':
+          description: Категории
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Category'}}
+  /api/tickets:
+    post:
+      summary: Создать заявку в статусе NEW
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewTicket'}
+            example: {title: Не открывается общий диск, categoryId: 1, priority: HIGH}
+      responses:
+        '201':
+          description: Заявка создана
+          headers:
+            Location: {schema: {type: string}, description: Путь созданной заявки}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ticket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+    get:
+      summary: Отфильтровать заявки
+      parameters:
+        - {in: query, name: status, schema: {$ref: '#/components/schemas/Status'}}
+        - {in: query, name: priority, schema: {$ref: '#/components/schemas/Priority'}}
+        - {in: query, name: categoryId, schema: {type: integer, minimum: 1}}
+        - {in: query, name: overdue, schema: {type: boolean}}
+        - {in: query, name: page, schema: {type: integer, minimum: 0, default: 0}}
+        - {in: query, name: size, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: Страница в порядке убывания даты создания и ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, hasNext]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Ticket'}}
+                  page: {type: integer}
+                  size: {type: integer}
+                  hasNext: {type: boolean}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /api/tickets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    get:
+      summary: Прочитать заявку
+      responses:
+        '200': {$ref: '#/components/responses/Ticket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/tickets/{id}/details:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    put:
+      summary: Обновить описание, приоритет и срок открытой заявки
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TicketDetails'}
+            example: {description: Проверена учётная запись, priority: MEDIUM, dueAt: '2026-12-31T12:00:00Z'}
+      responses:
+        '200': {$ref: '#/components/responses/Ticket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/tickets/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    post:
+      summary: Изменить статус и сохранить запись истории
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {$ref: '#/components/schemas/Status'}
+            example: {status: IN_PROGRESS}
+      responses:
+        '200': {$ref: '#/components/responses/Ticket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/tickets/{id}/history:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    get:
+      summary: Прочитать историю изменения статусов
+      responses:
+        '200':
+          description: Список переходов в порядке записи
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/StatusChange'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/reports/summary:
+    get:
+      summary: Рассчитать статистику по заявкам, созданным за период
+      parameters:
+        - {in: query, name: from, required: true, description: Включённая граница, schema: {type: string, format: date-time}, example: '2026-12-01T00:00:00Z'}
+        - {in: query, name: to, required: true, description: Исключённая граница, schema: {type: string, format: date-time}, example: '2027-01-01T00:00:00Z'}
+      responses:
+        '200':
+          description: Сводка за период
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+              example: {createdCount: 1, byStatus: {NEW: 1, IN_PROGRESS: 0, RESOLVED: 0, CANCELLED: 0}, byPriority: {LOW: 0, MEDIUM: 0, HIGH: 1}, overdueOpenCount: 0, averageResolutionSeconds: null}
+        '400': {$ref: '#/components/responses/BadRequest'}
+components:
+  parameters:
+    TicketId: {in: path, name: id, required: true, schema: {type: integer, format: int64, minimum: 1}}
+  responses:
+    Ticket:
+      description: Заявка
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Ticket'}
+    BadRequest:
+      description: Некорректный запрос
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: Заявка не найдена
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: Операция запрещена для текущего статуса
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Priority: {type: string, enum: [LOW, MEDIUM, HIGH]}
+    Status: {type: string, enum: [NEW, IN_PROGRESS, RESOLVED, CANCELLED]}
+    Category:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+    NewTicket:
+      type: object
+      required: [title, categoryId]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        description: {type: [string, 'null'], maxLength: 4000}
+        categoryId: {type: integer, format: int64, minimum: 1}
+        priority: {$ref: '#/components/schemas/Priority', default: MEDIUM}
+        dueAt: {type: [string, 'null'], format: date-time}
+    TicketDetails:
+      type: object
+      required: [priority]
+      properties:
+        description: {type: [string, 'null'], maxLength: 4000}
+        priority: {$ref: '#/components/schemas/Priority'}
+        dueAt: {type: [string, 'null'], format: date-time}
+    Ticket:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string}
+        description: {type: [string, 'null']}
+        categoryId: {type: integer, format: int64}
+        priority: {$ref: '#/components/schemas/Priority'}
+        status: {$ref: '#/components/schemas/Status'}
+        createdAt: {type: string, format: date-time}
+        dueAt: {type: [string, 'null'], format: date-time}
+        closedAt: {type: [string, 'null'], format: date-time}
+    StatusChange:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        fromStatus: {$ref: '#/components/schemas/Status'}
+        toStatus: {$ref: '#/components/schemas/Status'}
+        changedAt: {type: string, format: date-time}
+    Summary:
+      type: object
+      properties:
+        createdCount: {type: integer}
+        byStatus: {type: object, additionalProperties: {type: integer}}
+        byPriority: {type: object, additionalProperties: {type: integer}}
+        overdueOpenCount: {type: integer}
+        averageResolutionSeconds: {type: [number, 'null']}
+    Error:
+      type: object
+      properties:
+        status: {type: integer}
+        message: {type: string}
+        details: {type: array, items: {type: string}}

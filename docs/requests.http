@@ -1,0 +1,47 @@
+@base = http://127.0.0.1:18085
+@ticketId = 1
+
+### Справочник категорий
+GET {{base}}/api/categories
+
+### Создать заявку. Используйте id из ответа в переменной ticketId.
+POST {{base}}/api/tickets
+Content-Type: application/json
+
+{"title":"Не открывается общий диск","description":"При входе отображается ошибка доступа","categoryId":1,"priority":"HIGH"}
+
+### Прочитать заявку
+GET {{base}}/api/tickets/{{ticketId}}
+
+### Отфильтровать открытые заявки
+GET {{base}}/api/tickets?status=NEW&priority=HIGH&size=10
+
+### Уточнить описание и срок
+PUT {{base}}/api/tickets/{{ticketId}}/details
+Content-Type: application/json
+
+{"description":"Проверена учётная запись","priority":"MEDIUM","dueAt":"2026-12-31T12:00:00Z"}
+
+### Взять в работу
+POST {{base}}/api/tickets/{{ticketId}}/status
+Content-Type: application/json
+
+{"status":"IN_PROGRESS"}
+
+### Завершить
+POST {{base}}/api/tickets/{{ticketId}}/status
+Content-Type: application/json
+
+{"status":"RESOLVED"}
+
+### Проверить запрет повторного открытия (409)
+POST {{base}}/api/tickets/{{ticketId}}/status
+Content-Type: application/json
+
+{"status":"IN_PROGRESS"}
+
+### Посмотреть неизменившуюся историю
+GET {{base}}/api/tickets/{{ticketId}}/history
+
+### Сводка за период. При необходимости подставьте даты запуска.
+GET {{base}}/api/reports/summary?from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z

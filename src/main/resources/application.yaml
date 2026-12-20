@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: support-desk
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:15432/support_desk}
+    username: ${DB_USER:support_desk}
+    password: ${DB_PASSWORD}
+  mvc:
+    problemdetails:
+      enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
